@@ -77,12 +77,18 @@ impl ReadWriteTransaction {
     }
 
     /// Inserts a key-value pair into this transaction.
+    /// Inserting an empty value is an equivalent of deleting an entry.
     pub fn insert(&mut self, key: &[u8], value: &[u8]) -> crate::Result<()> {
         if let Some(ref mut g) = self.guard {
             g.wal.write_record(key, value, None)?;
         }
         self.fork.insert(key, value.to_vec());
         Ok(())
+    }
+
+    /// Marks key as deleted.
+    pub fn tombstone(&mut self, key: &[u8]) -> crate::Result<()> {
+        self.insert(key, &[])
     }
 
     /// Looks up a single key, seeing this transaction's uncommitted writes.

@@ -8,7 +8,7 @@ use zerocopy::IntoBytes;
 
 /// Struct used for encoding path format to any kind of input.
 /// Tracks total bytes written to enforce the `i16::MAX` length limit.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct PathWriter<W> {
     writer: W,
     written: usize,
@@ -19,10 +19,17 @@ impl<W: Write> PathWriter<W> {
         PathWriter { writer, written }
     }
 
+    #[inline]
+    pub fn into_inner(self) -> W {
+        self.writer
+    }
+
+    #[inline]
     pub fn inner(&self) -> &W {
         &self.writer
     }
 
+    #[inline]
     pub fn inner_mut(&mut self) -> &mut W {
         &mut self.writer
     }
@@ -57,25 +64,25 @@ impl<W: Write> PathWriter<W> {
     }
 
     /// Finalizes the path marking it as a chunked content ending at index.
-    pub fn lww_chunked(mut self, end_index: u64) -> crate::Result<W> {
+    pub fn lww_chunked(&mut self, end_index: u64) -> crate::Result<&W> {
         let be = end_index.to_be_bytes();
         let data_len = size_of::<u64>() - be.iter().take_while(|&&b| b == 0).count();
         self.ensure_capacity(2 + data_len)?;
         self.writer.write_all(&[DELIMITER, TERMINATOR_CHUNKED])?;
         end_index.write(&mut self.writer)?;
-        Ok(self.writer)
+        Ok(&self.writer)
     }
 
     /// Finalizes the path as a Last-Write Wins register.
-    pub fn lww(mut self) -> crate::Result<W> {
+    pub fn lww(&mut self) -> crate::Result<&W> {
         self.writer.write_all(&[DELIMITER, TERMINATOR_LWW])?;
-        Ok(self.writer)
+        Ok(&self.writer)
     }
 
     /// Finalizes the path as a Last-Write Wins register.
-    pub fn counter(mut self, pid: crate::PID) -> crate::Result<W> {
+    pub fn counter(&mut self, pid: crate::PID) -> crate::Result<&W> {
         self.writer.write_all(&[DELIMITER, TERMINATOR_COUNTER])?;
         self.writer.write_all(pid.as_bytes())?;
-        Ok(self.writer)
+        Ok(&self.writer)
     }
 }

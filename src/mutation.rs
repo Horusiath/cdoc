@@ -3,6 +3,7 @@ use crate::path::PathError;
 use crate::path::write::PathWriter;
 use std::cmp::Ordering;
 use std::io::Write;
+use zerocopy::IntoBytes;
 
 /// Mutation is a descriptor of changes to be applied to the document tree structure. For regular
 /// scenarios, use `mutation!` macro for more convenient syntax.
@@ -43,40 +44,48 @@ impl Mutation {
 
     pub fn for_each<F>(&self, mut f: F) -> crate::Result<()>
     where
-        F: FnMut(Vec<u8>, Vec<u8>) -> crate::Result<()>,
+        F: FnMut(&[u8], &[u8]) -> crate::Result<()>,
     {
-        let mut w = PathWriter::new(Vec::new(), 0);
-        self.for_each_internal(&mut f, &mut w)
+        let mut key_writer = PathWriter::new(Vec::new(), 0);
+        let mut value_buf = Vec::new();
+        self.for_each_internal(&mut key_writer, &mut value_buf, &mut f)
     }
 
-    fn for_each_internal<F>(&self, f: &mut F, w: &mut PathWriter<Vec<u8>>) -> crate::Result<()>
+    fn for_each_internal<F>(
+        &self,
+        key_buf: &mut PathWriter<Vec<u8>>,
+        value_buf: &mut Vec<u8>,
+        f: &mut F,
+    ) -> crate::Result<()>
     where
-        F: FnMut(Vec<u8>, Vec<u8>) -> crate::Result<()>,
+        F: FnMut(&[u8], &[u8]) -> crate::Result<()>,
     {
         match self {
             Mutation::Apply(segment, Op::Delete) => {
-                segment.write(w)?;
-                f(w.clone().lww()?, Vec::new())?;
+                segment.write(key_buf)?;
+                let key = key_buf.lww()?;
+                f(&*key, &[])?;
             }
             Mutation::Apply(segment, Op::Assign(value)) => {
-                segment.write(w)?;
-                let mut buf = Vec::new();
-                crate::cbor::into_writer(value, &mut buf)?;
-                f(w.clone().lww()?, buf)?;
+                segment.write(key_buf)?;
+                let key = key_buf.lww()?;
+                crate::cbor::into_writer(value, &mut *value_buf)?;
+                f(&*key, value_buf.as_bytes())?;
+                value_buf.truncate(0);
             }
             Mutation::Nested(segment, mutations) => {
-                segment.write(w)?;
-                let trunc = w.inner().len();
+                segment.write(key_buf)?;
+                let trunc = key_buf.inner().len();
                 for mutation in mutations {
-                    mutation.for_each_internal(f, w)?;
-                    w.inner_mut().truncate(trunc);
+                    mutation.for_each_internal(key_buf, value_buf, f)?;
+                    key_buf.inner_mut().truncate(trunc);
                 }
             }
             Mutation::Compose(mutations) => {
-                let trunc = w.inner().len();
+                let trunc = key_buf.inner().len();
                 for mutation in mutations {
-                    mutation.for_each_internal(f, w)?;
-                    w.inner_mut().truncate(trunc);
+                    mutation.for_each_internal(key_buf, value_buf, f)?;
+                    key_buf.inner_mut().truncate(trunc);
                 }
             }
         }
@@ -296,7 +305,8 @@ mod tests {
         for seg in segments {
             seg.write(&mut w).unwrap();
         }
-        w.lww().unwrap()
+        w.lww().unwrap();
+        w.into_inner()
     }
 
     /// Serializes a CBOR value into bytes.
@@ -480,7 +490,7 @@ mod tests {
     fn for_each_field_assign() {
         let m = mutation!({ "name": "Alice" });
         let mut results = Vec::new();
-        m.for_each(|path, value| Ok(results.push((path, value))))
+        m.for_each(|path, value| Ok(results.push((path.to_vec(), value.to_vec()))))
             .unwrap();
 
         let seg = Segment::Field("name".to_string());
@@ -496,7 +506,7 @@ mod tests {
     fn for_each_field_delete() {
         let m = mutation!({ "name": @delete });
         let mut results = Vec::new();
-        m.for_each(|path, value| Ok(results.push((path, value))))
+        m.for_each(|path, value| Ok(results.push((path.to_vec(), value.to_vec()))))
             .unwrap();
 
         let seg = Segment::Field("name".to_string());
@@ -512,7 +522,7 @@ mod tests {
         let seg = Segment::FractionalIndex(idx);
         let m = Mutation::Apply(seg.clone(), Op::Assign(crate::cbor::Value::from(42)));
         let mut results = Vec::new();
-        m.for_each(|path, value| Ok(results.push((path, value))))
+        m.for_each(|path, value| Ok(results.push((path.to_vec(), value.to_vec()))))
             .unwrap();
 
         assert_eq!(results.len(), 1);
@@ -527,7 +537,7 @@ mod tests {
         let seg = Segment::FractionalIndex(idx);
         let m = Mutation::Apply(seg.clone(), Op::Delete);
         let mut results = Vec::new();
-        m.for_each(|path, value| Ok(results.push((path, value))))
+        m.for_each(|path, value| Ok(results.push((path.to_vec(), value.to_vec()))))
             .unwrap();
 
         assert_eq!(results.len(), 1);
@@ -543,7 +553,7 @@ mod tests {
             }
         });
         let mut results = Vec::new();
-        m.for_each(|path, value| Ok(results.push((path, value))))
+        m.for_each(|path, value| Ok(results.push((path.to_vec(), value.to_vec()))))
             .unwrap();
 
         let users = Segment::Field("users".to_string());
@@ -570,7 +580,7 @@ mod tests {
             )],
         );
         let mut results = Vec::new();
-        m.for_each(|path, value| Ok(results.push((path, value))))
+        m.for_each(|path, value| Ok(results.push((path.to_vec(), value.to_vec()))))
             .unwrap();
 
         assert_eq!(results.len(), 1);
@@ -586,7 +596,7 @@ mod tests {
             "active": true
         });
         let mut results = Vec::new();
-        m.for_each(|path, value| Ok(results.push((path, value))))
+        m.for_each(|path, value| Ok(results.push((path.to_vec(), value.to_vec()))))
             .unwrap();
 
         let name = Segment::Field("name".to_string());
@@ -616,7 +626,7 @@ mod tests {
             }
         });
         let mut results = Vec::new();
-        m.for_each(|path, value| Ok(results.push((path, value))))
+        m.for_each(|path, value| Ok(results.push((path.to_vec(), value.to_vec()))))
             .unwrap();
 
         let users = Segment::Field("users".to_string());
