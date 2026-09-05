@@ -7,6 +7,7 @@ mod mutation;
 pub mod path;
 mod pid;
 mod query;
+mod schema;
 pub mod sst;
 mod transaction;
 mod varint;

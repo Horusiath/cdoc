@@ -22,7 +22,7 @@ use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
     Immutable,
     KnownLayout,
 )]
-pub struct Timestamp(crate::BE64);
+pub struct Timestamp(crate::LE64);
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -32,7 +32,7 @@ impl Timestamp {
 
     #[inline]
     pub const fn new(unix_millis: u64) -> Self {
-        Timestamp(crate::BE64::new(unix_millis))
+        Timestamp(crate::LE64::new(unix_millis))
     }
 
     pub fn now() -> Self {

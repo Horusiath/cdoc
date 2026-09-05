@@ -23,6 +23,7 @@ cargo clippy --all-features --all-targets -- --deny=warnings  # lint
 
 ## Key principles
 
+- Minimal code changes.
 - EVERY functional change needs a test.
 - Handle all errors, no `.unwrap()`, check invariants.
 - Make illegal states unrepresentable.
@@ -30,9 +31,11 @@ cargo clippy --all-features --all-targets -- --deny=warnings  # lint
 - Minimize heap allocations.
 - Write CPU friendly code.
 - Unused code should be removed.
+- Use rust-analyser and LSP to optimize code navigation.
 
 ## Comments and documentation
 
+- Short comments.
 - Comments in code should not explain what code does, but WHY it's written that way.
 - Focus on why something is necessary.
 - Every public API (methods, types and fields) should be documented.

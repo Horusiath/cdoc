@@ -17,7 +17,8 @@ fn make_index(segments: &[(u32, u32)]) -> Vec<u8> {
 fn build_path_1_level() -> Vec<u8> {
     let mut w = PathWriter::new(Vec::new(), 0);
     w.push_field("content").unwrap();
-    w.lww().unwrap()
+    w.lww().unwrap();
+    w.into_inner()
 }
 
 /// 3 fields + 1 FractionalIndex + LWW terminator (4 path segments)
@@ -29,7 +30,8 @@ fn build_path_4_levels() -> Vec<u8> {
     let idx = FractionalIndex::new_unchecked(&idx_bytes);
     w.push_index(idx).unwrap();
     w.push_field("name").unwrap();
-    w.lww().unwrap()
+    w.lww().unwrap();
+    w.into_inner()
 }
 
 /// 17 fields + 3 FractionalIndex segments + LWW terminator (20 path segments)
@@ -63,7 +65,8 @@ fn build_path_20_levels() -> Vec<u8> {
     w.push_field("labels").unwrap();
     w.push_field("description").unwrap();
     w.push_field("value").unwrap();
-    w.lww().unwrap()
+    w.lww().unwrap();
+    w.into_inner()
 }
 
 fn read_path_1_level(c: &mut Criterion) {
