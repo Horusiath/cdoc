@@ -89,7 +89,7 @@ impl WriteAheadLog {
                 if file.read_exact(&mut buf).is_err() {
                     break;
                 }
-                Some(Timestamp::new(u64::from_be_bytes(buf)))
+                Some(Timestamp::new(u64::from_le_bytes(buf)))
             } else {
                 None
             };
