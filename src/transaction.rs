@@ -1,7 +1,7 @@
 use crate::Mutation;
-use crate::db::{DbInner, ReadableState, WriterState};
 use crate::hlc::Timestamp;
-use crate::sst::memtable::MemTable;
+use crate::lsm::sst::memtable::MemTable;
+use crate::lsm::{DbInner, ReadableState, WriterState};
 use parking_lot::ArcMutexGuard;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -129,7 +129,7 @@ impl ReadWriteTransaction {
 
         // Flush to SSTable if the MemTable exceeds the threshold.
         if self.fork.estimated_size() >= self.db.memtable_size {
-            let reader = crate::db::flush_memtable(&self.fork, &self.db.sst_dir)?;
+            let reader = crate::lsm::flush_memtable(&self.fork, &self.db.sst_dir)?;
             let mut new_ssts = vec![Arc::new(reader)];
             new_ssts.extend(self.snapshot.sstables.iter().cloned());
 
@@ -174,7 +174,7 @@ impl Drop for ReadWriteTransaction {
 fn merge_scan(
     prefix: &[u8],
     memtable: &MemTable,
-    sstables: &[Arc<crate::sst::SSTableReader>],
+    sstables: &[Arc<crate::lsm::sst::SSTableReader>],
 ) -> Vec<(Vec<u8>, Vec<u8>)> {
     let mut merged: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
 

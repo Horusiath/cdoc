@@ -1,7 +1,10 @@
-use crate::sst::memtable::MemTable;
-use crate::sst::{SSTableReader, SSTableWriter};
+pub mod sst;
+pub mod wal;
+
+use crate::lsm::sst::memtable::MemTable;
+use crate::lsm::sst::{SSTableReader, SSTableWriter};
+use crate::lsm::wal::WriteAheadLog;
 use crate::transaction::{ReadOnlyTransaction, ReadWriteTransaction};
-use crate::wal::WriteAheadLog;
 use arc_swap::ArcSwap;
 use parking_lot::Mutex;
 use std::fs;

@@ -1,20 +1,18 @@
 use crate::path::PathError;
 
-mod db;
 pub mod hlc;
+pub mod lsm;
 mod mutation;
 #[allow(dead_code)]
 pub mod path;
 mod pid;
 mod query;
 mod schema;
-pub mod sst;
 mod transaction;
 mod varint;
-pub mod wal;
 
 pub use ciborium as cbor;
-pub use db::{Db, DbOptions};
+pub use lsm::{Db, DbOptions};
 pub use mutation::{Mutation, Op, Segment};
 pub use path::lseq::FractionalIndex;
 pub use pid::PID;

@@ -1,8 +1,8 @@
 use cdoc::hlc::Timestamp;
-use cdoc::sst::memtable::MemTable;
-use cdoc::sst::read::SSTableReader;
-use cdoc::sst::write::SSTableWriter;
-use cdoc::wal::WriteAheadLog;
+use cdoc::lsm::sst::memtable::MemTable;
+use cdoc::lsm::sst::read::SSTableReader;
+use cdoc::lsm::sst::write::SSTableWriter;
+use cdoc::lsm::wal::WriteAheadLog;
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use std::fs::File;
 

@@ -15,8 +15,9 @@ cargo clippy --all-features --all-targets -- --deny=warnings  # lint
 
 - `./.docs` is a general space where the documentation of specific techniques and algorithms can be found.
 - `./src` is where all the source code lives.
-    - `/sst` is location for SSTables related code
-    - `/wal` is location for Write-Ahead Log related code
+    - `/lsm` is location for LSM-tree storage engine code (`Db`, flush, recovery)
+        - `/sst` is location for SSTables related code
+        - `/wal` is location for Write-Ahead Log related code
     - `/path` is location for object→path decomposition logic.
 - `./tests` is where the integration tests are located.
 - `./benches` is where benchmarks are located.
@@ -31,7 +32,7 @@ cargo clippy --all-features --all-targets -- --deny=warnings  # lint
 - Minimize heap allocations.
 - Write CPU friendly code.
 - Unused code should be removed.
-- Use rust-analyser and LSP to optimize code navigation.
+- Prefer using LSP (Language Server Protocol) for refactoring (renaming identifiers) and code navigation.
 
 ## Comments and documentation
 
