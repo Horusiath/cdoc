@@ -27,9 +27,6 @@ pub struct Timestamp(crate::LE64);
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 impl Timestamp {
-    // only clear up the lowest 16 bits
-    const MASK: u64 = !0xff;
-
     #[inline]
     pub const fn new(unix_millis: u64) -> Self {
         Timestamp(crate::LE64::new(unix_millis))
@@ -41,7 +38,7 @@ impl Timestamp {
             let now = SystemTime::now()
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .unwrap();
-            let masked = (now.as_millis() as u64) & Self::MASK;
+            let masked = (now.as_millis() as u64) << 16;
             let max = masked.max(latest) + 1;
 
             if COUNTER
@@ -62,27 +59,27 @@ impl Timestamp {
 impl From<SystemTime> for Timestamp {
     fn from(value: SystemTime) -> Self {
         let ts = value.duration_since(SystemTime::UNIX_EPOCH).unwrap();
-        let masked = (ts.as_millis() as u64) & Self::MASK;
+        let masked = (ts.as_millis() as u64) << 16;
         Timestamp(masked.into())
     }
 }
 
 impl From<Timestamp> for SystemTime {
     fn from(value: Timestamp) -> Self {
-        SystemTime::UNIX_EPOCH + Duration::from_millis(value.0.get())
+        SystemTime::UNIX_EPOCH + Duration::from_millis(value.0.get() >> 16)
     }
 }
 
 impl From<chrono::DateTime<chrono::Utc>> for Timestamp {
     fn from(value: chrono::DateTime<chrono::Utc>) -> Self {
-        let ts = (value.timestamp_millis() as u64) & Self::MASK;
+        let ts = (value.timestamp_millis() as u64) << 16;
         Timestamp(ts.into())
     }
 }
 
 impl From<Timestamp> for chrono::DateTime<chrono::Utc> {
     fn from(value: Timestamp) -> Self {
-        chrono::DateTime::from_timestamp_millis(value.0.get() as i64).unwrap()
+        chrono::DateTime::from_timestamp_millis((value.0.get() >> 16) as i64).unwrap()
     }
 }
 
