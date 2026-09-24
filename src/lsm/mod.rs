@@ -1,3 +1,4 @@
+pub mod art;
 pub mod sst;
 pub mod wal;
 
@@ -84,7 +85,7 @@ impl Db {
             let records = WriteAheadLog::replay(&wal_path)?;
             for record in records {
                 if !record.key.is_empty() {
-                    memtable.insert(record.key, record.value);
+                    memtable.insert(&record.key, &record.value);
                 }
             }
         }

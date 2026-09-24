@@ -82,7 +82,7 @@ impl ReadWriteTransaction {
         if let Some(ref mut g) = self.guard {
             g.wal.write_record(key, value, None)?;
         }
-        self.fork.insert(key, value.to_vec());
+        self.fork.insert(key, value);
         Ok(())
     }
 
@@ -120,16 +120,18 @@ impl ReadWriteTransaction {
             guard.wal.write_commit(ts)?;
         }
 
-        // Build the new readable state with our forked MemTable.
+        // Publish the forked MemTable by moving it; it is not needed here afterwards.
+        let fork = std::mem::take(&mut self.fork);
+        let flush = fork.estimated_size() >= self.db.memtable_size;
         let new_readable = Arc::new(ReadableState {
-            active: self.fork.clone(),
+            active: fork,
             sstables: self.snapshot.sstables.clone(),
         });
-        self.db.readable.store(new_readable);
+        self.db.readable.store(new_readable.clone());
 
         // Flush to SSTable if the MemTable exceeds the threshold.
-        if self.fork.estimated_size() >= self.db.memtable_size {
-            let reader = crate::lsm::flush_memtable(&self.fork, &self.db.sst_dir)?;
+        if flush {
+            let reader = crate::lsm::flush_memtable(&new_readable.active, &self.db.sst_dir)?;
             let mut new_ssts = vec![Arc::new(reader)];
             new_ssts.extend(self.snapshot.sstables.iter().cloned());
 

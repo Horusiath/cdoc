@@ -1,14 +1,21 @@
 use cdoc::hlc::Timestamp;
+use cdoc::lsm::art::Art;
 use cdoc::lsm::sst::memtable::MemTable;
 use cdoc::lsm::sst::read::SSTableReader;
 use cdoc::lsm::sst::write::SSTableWriter;
 use cdoc::lsm::wal::WriteAheadLog;
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
+use std::collections::BTreeMap;
 use std::fs::File;
 
 const NUM_ENTRIES: u64 = 1000;
 const SCAN_GROUPS: u32 = 10;
 const ENTRIES_PER_GROUP: u32 = 100;
+/// Path-shaped data set: `PATH_GROUPS` documents with `PATH_FIELDS` attributes each.
+const PATH_GROUPS: u64 = 10;
+const PATH_FIELDS: u64 = 100;
+/// Document whose subtree receives the batch inserts.
+const BATCH_GROUP: u64 = 7;
 
 fn make_key(i: u64) -> [u8; 64] {
     let mut key = [0u8; 64];
@@ -47,9 +54,65 @@ fn shuffled_indices(count: u64) -> Vec<u64> {
 fn filled_memtable(n: u64) -> MemTable {
     let mut mt = MemTable::new();
     for i in 0..n {
-        mt.insert(make_key(i).to_vec(), make_value(i).to_vec());
+        mt.insert(&make_key(i), &make_value(i));
     }
     mt
+}
+
+/// Decomposed document path. Every attribute of one document shares a long prefix,
+/// which is the shape the ART is built for.
+fn make_path_key(group: u64, field: u64) -> Vec<u8> {
+    format!("docs/users/{group:04}/profile/attributes/attr{field:04}").into_bytes()
+}
+
+/// The pre-initialised data set shared by the batch insert benchmarks.
+fn base_path_entries() -> Vec<(Vec<u8>, [u8; 64])> {
+    (0..PATH_GROUPS)
+        .flat_map(|group| {
+            (0..PATH_FIELDS).map(move |field| {
+                (
+                    make_path_key(group, field),
+                    make_value(group * PATH_FIELDS + field),
+                )
+            })
+        })
+        .collect()
+}
+
+/// `n` keys under one document. Even positions overwrite existing attributes,
+/// odd positions add new ones, so half of the batch already exists (for n >= 2).
+fn batch_path_entries(n: usize) -> Vec<(Vec<u8>, [u8; 64])> {
+    (0..n)
+        .map(|i| {
+            let ordinal = (i / 2) as u64;
+            let field = if i % 2 == 0 {
+                ordinal
+            } else {
+                PATH_FIELDS + ordinal
+            };
+            (
+                make_path_key(BATCH_GROUP, field),
+                make_value(1_000_000 + i as u64),
+            )
+        })
+        .collect()
+}
+
+fn filled_art(entries: &[(Vec<u8>, [u8; 64])]) -> Art {
+    let mut art = Art::new();
+    for (key, value) in entries {
+        art.insert(key, value);
+    }
+    art
+}
+
+/// Baseline: the structure the MemTable used before the ART.
+fn filled_btree(entries: &[(Vec<u8>, [u8; 64])]) -> BTreeMap<Vec<u8>, Vec<u8>> {
+    let mut map = BTreeMap::new();
+    for (key, value) in entries {
+        map.insert(key.clone(), value.to_vec());
+    }
+    map
 }
 
 fn create_sstable(dir: &tempfile::TempDir, n: u64) -> SSTableReader {
@@ -87,7 +150,7 @@ fn memtable_write(c: &mut Criterion) {
             MemTable::new,
             |mut mt| {
                 for i in 0..NUM_ENTRIES {
-                    mt.insert(make_key(i).to_vec(), make_value(i).to_vec());
+                    mt.insert(&make_key(i), &make_value(i));
                 }
             },
             BatchSize::SmallInput,
@@ -133,10 +196,7 @@ fn memtable_scan(c: &mut Criterion) {
     let mut mt = MemTable::new();
     for group in 0..SCAN_GROUPS {
         for entry in 0..ENTRIES_PER_GROUP {
-            mt.insert(
-                make_scan_key(group, entry).to_vec(),
-                make_value(entry as u64).to_vec(),
-            );
+            mt.insert(&make_scan_key(group, entry), &make_value(entry as u64));
         }
     }
 
@@ -172,6 +232,80 @@ fn memtable_flush(c: &mut Criterion) {
                 },
                 BatchSize::PerIteration,
             );
+        });
+    }
+    group.finish();
+}
+
+// ── 5b. Batch inserts into a pre-initialised structure: ART vs BTreeMap ──
+//
+// The structure is rebuilt in setup, so both start uniquely owned and only the
+// inserts themselves are timed.
+
+fn memtable_insert_batch(c: &mut Criterion) {
+    let base = base_path_entries();
+    let mut group = c.benchmark_group("memtable/insert_batch");
+    for &count in &[1usize, 10, 100] {
+        let batch = batch_path_entries(count);
+        group.throughput(Throughput::Elements(count as u64));
+        group.bench_with_input(BenchmarkId::new("art", count), &batch, |b, batch| {
+            b.iter_batched(
+                || filled_art(&base),
+                |mut art| {
+                    for (key, value) in batch {
+                        art.insert(key, value);
+                    }
+                    art
+                },
+                BatchSize::LargeInput,
+            );
+        });
+        group.bench_with_input(BenchmarkId::new("btree", count), &batch, |b, batch| {
+            b.iter_batched(
+                || filled_btree(&base),
+                |mut map| {
+                    for (key, value) in batch {
+                        map.insert(key.clone(), value.to_vec());
+                    }
+                    map
+                },
+                BatchSize::LargeInput,
+            );
+        });
+    }
+    group.finish();
+}
+
+// ── 5c. Same batch, but through a fork of a shared base (the transaction path) ──
+//
+// The clone is part of the timed routine: the ART pays for path copies on first
+// touch, the BTreeMap pays for a full deep copy. Drops are excluded.
+
+fn memtable_fork_insert_batch(c: &mut Criterion) {
+    let base = base_path_entries();
+    let base_art = filled_art(&base);
+    let base_btree = filled_btree(&base);
+    let mut group = c.benchmark_group("memtable/fork_insert_batch");
+    for &count in &[1usize, 10, 100] {
+        let batch = batch_path_entries(count);
+        group.throughput(Throughput::Elements(count as u64));
+        group.bench_with_input(BenchmarkId::new("art", count), &batch, |b, batch| {
+            b.iter_with_large_drop(|| {
+                let mut fork = base_art.clone();
+                for (key, value) in batch {
+                    fork.insert(key, value);
+                }
+                fork
+            });
+        });
+        group.bench_with_input(BenchmarkId::new("btree", count), &batch, |b, batch| {
+            b.iter_with_large_drop(|| {
+                let mut fork = base_btree.clone();
+                for (key, value) in batch {
+                    fork.insert(key.clone(), value.to_vec());
+                }
+                fork
+            });
         });
     }
     group.finish();
@@ -307,6 +441,8 @@ criterion_group!(
     memtable_read_repeated,
     memtable_scan,
     memtable_flush,
+    memtable_insert_batch,
+    memtable_fork_insert_batch,
     wal_write,
     wal_replay,
     sstable_read_random,
