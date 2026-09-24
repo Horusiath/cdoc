@@ -29,6 +29,7 @@ This project was not invented overnight. It's an evolution of many ideas researc
   2025) as a basis of multi-WAL implementation.
 - [Non-interleaving LSeq](https://www.bartoszsypytkowski.com/non-interleaving-lseq/) (2024) as a viable alternative for
   text CRDT.
+- [Fractional Indexes for text editing](https://www.bartoszsypytkowski.com/fractional-indexes-for-text-editing/) (2026) as a way to use existing model to implement rich text editing capabilities.
 - [Hybrid Logical Clocks](https://www.bartoszsypytkowski.com/hybrid-logical-clocks/) (2020) as a reasonable approach for
   Last Write Wins registers using unreliable clocks.
 - [MinMax Indexing](https://www.postgresql.org/message-id/20130614222805.GZ5491@eldon.alvh.no-ip.org) (2013) a.k.a. BRIN
